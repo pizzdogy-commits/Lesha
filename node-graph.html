@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Node Graph</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f0e17;
+    --surface: #1a1927;
+    --node-bg: #534AB7;
+    --node-border: #7F77DD;
+    --node-text: #EEEDFE;
+    --node-sub: #AFA9EC;
+    --line-color: #3C3489;
+    --line-selected: #FAC775;
+    --accent: #7F77DD;
+    --accent-warm: #FAC775;
+    --text: #e8e6f0;
+    --text-muted: #7a7890;
+    --border: rgba(127,119,221,0.2);
+    --toolbar-bg: #13121f;
+  }
+
+  body {
+    font-family: 'DM Mono', 'Courier New', monospace;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&display=swap');
+
+  header {
+    padding: 16px 24px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--toolbar-bg);
+    flex-wrap: wrap;
+  }
+
+  header h1 {
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--node-sub);
+    margin-right: 8px;
+    white-space: nowrap;
+  }
+
+  .sep { width: 1px; height: 20px; background: var(--border); flex-shrink: 0; }
+
+  .field-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .field-group label {
+    font-size: 11px;
+    color: var(--text-muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  input[type="text"],
+  input[type="number"] {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+    padding: 5px 10px;
+    border-radius: 6px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+
+  input[type="text"]:focus,
+  input[type="number"]:focus {
+    border-color: var(--accent);
+  }
+
+  input#prefix { width: 52px; }
+  input#startNum { width: 64px; }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: inherit;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 6px 14px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+
+  .btn:hover { background: var(--surface); border-color: var(--accent); color: var(--accent); }
+  .btn.active { background: var(--node-bg); border-color: var(--node-border); color: var(--node-text); }
+  .btn.danger:hover { border-color: #E24B4A; color: #E24B4A; }
+
+  .hint {
+    font-size: 11px;
+    color: var(--accent-warm);
+    letter-spacing: 0.05em;
+    min-width: 180px;
+  }
+
+  #canvas-wrap {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse at 20% 20%, rgba(83,74,183,0.08) 0%, transparent 60%),
+      radial-gradient(ellipse at 80% 80%, rgba(83,74,183,0.05) 0%, transparent 60%),
+      var(--bg);
+  }
+
+  /* subtle dot grid */
+  #canvas-wrap::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, rgba(127,119,221,0.15) 1px, transparent 1px);
+    background-size: 32px 32px;
+    pointer-events: none;
+  }
+
+  svg#lines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .node {
+    position: absolute;
+    width: 96px;
+    height: 64px;
+    border-radius: 18px;
+    background: var(--node-bg);
+    border: 1.5px solid var(--node-border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    cursor: grab;
+    user-select: none;
+    transition: box-shadow 0.15s, border-color 0.15s;
+  }
+
+  .node:hover { border-color: #AFA9EC; }
+  .node:active { cursor: grabbing; }
+
+  .node.selected {
+    border-color: var(--accent-warm);
+    box-shadow: 0 0 0 3px rgba(250,199,117,0.2);
+  }
+
+  .node.connecting-source {
+    border-color: var(--accent-warm);
+    box-shadow: 0 0 0 3px rgba(250,199,117,0.3);
+  }
+
+  .node-sub { font-size: 10px; color: var(--node-sub); letter-spacing: 0.06em; text-transform: uppercase; }
+  .node-id  { font-size: 14px; color: var(--node-text); font-weight: 500; letter-spacing: 0.04em; }
+
+  footer {
+    padding: 10px 24px;
+    font-size: 11px;
+    color: var(--text-muted);
+    border-top: 1px solid var(--border);
+    background: var(--toolbar-bg);
+    letter-spacing: 0.04em;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Node Graph</h1>
+  <div class="sep"></div>
+
+  <div class="field-group">
+    <label>Префикс</label>
+    <input type="text" id="prefix" value="D-" />
+  </div>
+  <div class="field-group">
+    <label>Старт</label>
+    <input type="number" id="startNum" value="111" />
+  </div>
+
+  <div class="sep"></div>
+
+  <button class="btn" id="btnAdd">+ Узел</button>
+  <button class="btn" id="btnConnect">⌀ Соединить</button>
+  <button class="btn" id="btnDisconnect">⌀ Разъединить</button>
+  <button class="btn danger" id="btnDelete">✕ Удалить</button>
+
+  <div class="sep"></div>
+  <span class="hint" id="hint">Выбери узел мышью</span>
+</header>
+
+<div id="canvas-wrap">
+  <svg id="lines"></svg>
+</div>
+
+<footer>
+  Перетаскивай узлы · Соедини два узла кнопкой «Соединить» · Удали выбранный узел кнопкой «Удалить»
+</footer>
+
+<script>
+const canvasWrap = document.getElementById('canvas-wrap');
+const svg = document.getElementById('lines');
+const hint = document.getElementById('hint');
+
+let nodes = [];
+let edges = [];
+let selectedNode = null;
+let dragging = null;
+let dragOffset = { x: 0, y: 0 };
+let connectMode = false;
+let connectFirst = null;
+let nodeCounter = 0;
+
+const NODE_W = 96, NODE_H = 64;
+
+function prefix() { return document.getElementById('prefix').value; }
+function startNum() { return parseInt(document.getElementById('startNum').value) || 1; }
+
+function recomputeLabels() {
+  const p = prefix(), s = startNum();
+  nodes.forEach((n, i) => {
+    n.num = s + i;
+    n.idEl.textContent = p + n.num;
+    n.subEl.textContent = 'узел ' + (i + 1);
+  });
+}
+
+function canvasRect() { return canvasWrap.getBoundingClientRect(); }
+
+function createNode(x, y) {
+  const el = document.createElement('div');
+  el.className = 'node';
+  el.style.left = x + 'px';
+  el.style.top = y + 'px';
+
+  const subEl = document.createElement('div');
+  subEl.className = 'node-sub';
+
+  const idEl = document.createElement('div');
+  idEl.className = 'node-id';
+
+  el.appendChild(subEl);
+  el.appendChild(idEl);
+  canvasWrap.appendChild(el);
+
+  const node = { el, subEl, idEl, x, y, num: 0 };
+  nodes.push(node);
+  nodeCounter++;
+  recomputeLabels();
+
+  el.addEventListener('mousedown', (e) => onNodeMouseDown(e, node));
+  el.addEventListener('touchstart', (e) => onNodeTouchStart(e, node), { passive: false });
+
+  selectNode(node);
+  return node;
+}
+
+function selectNode(node) {
+  nodes.forEach(n => n.el.classList.remove('selected'));
+  selectedNode = node;
+  if (node) node.el.classList.add('selected');
+  setHint(node ? ('Выбран: ' + node.idEl.textContent) : 'Выбери узел мышью');
+}
+
+function setHint(msg) { hint.textContent = msg; }
+
+function onNodeMouseDown(e, node) {
+  if (connectMode) { handleConnect(node); return; }
+  e.preventDefault();
+  selectNode(node);
+  dragging = node;
+  const r = canvasRect();
+  dragOffset.x = e.clientX - r.left - node.x;
+  dragOffset.y = e.clientY - r.top - node.y;
+}
+
+function onNodeTouchStart(e, node) {
+  if (connectMode) { handleConnect(node); return; }
+  e.preventDefault();
+  selectNode(node);
+  dragging = node;
+  const r = canvasRect();
+  const t = e.touches[0];
+  dragOffset.x = t.clientX - r.left - node.x;
+  dragOffset.y = t.clientY - r.top - node.y;
+}
+
+document.addEventListener('mousemove', (e) => {
+  if (!dragging) return;
+  moveNode(dragging, e.clientX, e.clientY);
+});
+
+document.addEventListener('touchmove', (e) => {
+  if (!dragging) return;
+  moveNode(dragging, e.touches[0].clientX, e.touches[0].clientY);
+  e.preventDefault();
+}, { passive: false });
+
+document.addEventListener('mouseup', () => { dragging = null; });
+document.addEventListener('touchend', () => { dragging = null; });
+
+function moveNode(node, clientX, clientY) {
+  const r = canvasRect();
+  const x = Math.max(0, Math.min(r.width - NODE_W, clientX - r.left - dragOffset.x));
+  const y = Math.max(0, Math.min(r.height - NODE_H, clientY - r.top - dragOffset.y));
+  node.x = x; node.y = y;
+  node.el.style.left = x + 'px';
+  node.el.style.top = y + 'px';
+  drawLines();
+}
+
+function handleConnect(node) {
+  if (!connectFirst) {
+    connectFirst = node;
+    nodes.forEach(n => n.el.classList.remove('connecting-source'));
+    node.el.classList.add('connecting-source');
+    setHint('Теперь кликни второй узел');
+  } else if (connectFirst !== node) {
+    const exists = edges.find(e =>
+      (e.a === connectFirst && e.b === node) || (e.a === node && e.b === connectFirst)
+    );
+    if (!exists) edges.push({ a: connectFirst, b: node });
+    connectFirst.el.classList.remove('connecting-source');
+    connectFirst = null;
+    drawLines();
+    setHint('Соединено! Кликни ещё или выключи режим');
+  }
+}
+
+function nodeCenter(node) {
+  return { x: node.x + NODE_W / 2, y: node.y + NODE_H / 2 };
+}
+
+function drawLines() {
+  svg.innerHTML = '';
+  edges.forEach(edge => {
+    const a = nodeCenter(edge.a);
+    const b = nodeCenter(edge.b);
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', a.x); line.setAttribute('y1', a.y);
+    line.setAttribute('x2', b.x); line.setAttribute('y2', b.y);
+    line.setAttribute('stroke', '#534AB7');
+    line.setAttribute('stroke-width', '2.5');
+    line.setAttribute('stroke-linecap', 'round');
+    svg.appendChild(line);
+  });
+}
+
+document.getElementById('btnAdd').addEventListener('click', () => {
+  const r = canvasRect();
+  const x = 40 + Math.random() * (r.width - 160);
+  const y = 40 + Math.random() * (r.height - 120);
+  createNode(x, y);
+  drawLines();
+});
+
+document.getElementById('btnConnect').addEventListener('click', () => {
+  connectMode = !connectMode;
+  connectFirst = null;
+  nodes.forEach(n => n.el.classList.remove('connecting-source'));
+  const btn = document.getElementById('btnConnect');
+  if (connectMode) {
+    btn.classList.add('active');
+    setHint('Кликни первый узел');
+  } else {
+    btn.classList.remove('active');
+    setHint(selectedNode ? ('Выбран: ' + selectedNode.idEl.textContent) : 'Выбери узел мышью');
+  }
+});
+
+document.getElementById('btnDisconnect').addEventListener('click', () => {
+  if (!selectedNode) { setHint('Сначала выбери узел'); return; }
+  edges = edges.filter(e => e.a !== selectedNode && e.b !== selectedNode);
+  drawLines();
+  setHint('Все связи узла удалены');
+});
+
+document.getElementById('btnDelete').addEventListener('click', () => {
+  if (!selectedNode) { setHint('Сначала выбери узел'); return; }
+  edges = edges.filter(e => e.a !== selectedNode && e.b !== selectedNode);
+  canvasWrap.removeChild(selectedNode.el);
+  nodes = nodes.filter(n => n !== selectedNode);
+  selectedNode = null;
+  recomputeLabels();
+  drawLines();
+  setHint('Узел удалён');
+});
+
+document.getElementById('prefix').addEventListener('input', recomputeLabels);
+document.getElementById('startNum').addEventListener('input', recomputeLabels);
+
+// initial nodes
+createNode(80, 80);
+createNode(220, 280);
+createNode(400, 100);
+createNode(520, 300);
+edges.push({ a: nodes[0], b: nodes[1] });
+edges.push({ a: nodes[1], b: nodes[2] });
+edges.push({ a: nodes[2], b: nodes[3] });
+selectNode(null);
+drawLines();
+</script>
+</body>
+</html>
